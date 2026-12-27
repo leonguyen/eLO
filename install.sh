@@ -4,9 +4,11 @@
 # Integrates:
 #   - OpenCode install flow from https://raw.githubusercontent.com/leonguyen/OC/refs/heads/main/install.sh
 #   - Local "fittable" coder LLM fallback selection via https://github.com/AlexsJones/llmfit
+#   - RTK (Rust Token Killer) for CLI output token savings via https://github.com/rtk-ai/rtk
 #   - CodeGraph (code knowledge graph / MCP) via https://github.com/colbymchenry/codegraph
 #   - SpannerCG (shared/Omni code graph + MCP) via https://github.com/cloudspannerecosystem/spannercg
 #   - Graphify (repo/docs knowledge graph) via https://github.com/Graphify-Labs/graphify
+#   - Optional openset-llmcoder local coder fallback (https://github.com/opensetlabs/openset-llmcoder) when available
 #
 # Behavior:
 #   1) Installs OpenCode (curl installer + npm @opencode/cli) [same as OC install.sh]
@@ -16,10 +18,13 @@
 #   5) Writes OpenCode global config fallback metadata/provider settings
 #   6) Installs an `opencode` wrapper that auto-retries on token/quota/rate-limit errors
 #      with the selected local model (for `opencode run ...` / non-interactive automation)
-#   7) Installs CodeGraph CLI and wires it into OpenCode (MCP + instructions) when available
-#   8) Installs SpannerCG CLI (@google-cloud/spannercg) and wires its MCP into OpenCode
-#   9) Installs Graphify CLI (graphifyy) and wires its skill into OpenCode when uv/pipx available
-#  10) Installs eLO skill markdown guides into OpenCode skills/
+#   7) Installs RTK and wires it into OpenCode (hook/plugin) when available
+#   8) Installs CodeGraph CLI and wires it into OpenCode (MCP + instructions) when available
+#   9) Installs SpannerCG CLI (@google-cloud/spannercg) and wires its MCP into OpenCode
+#  10) Installs Graphify CLI (graphifyy) and wires its skill into OpenCode when uv/pipx available
+#  11) Optionally installs openset-llmcoder local fallback integration when present
+#  12) Installs eLO skill markdown guides into OpenCode skills/
+#  13) Smoke-tests the selected local model via Ollama (when available)
 #
 # Usage:
 #   bash install.sh
@@ -49,9 +54,11 @@ LLMFIT_LOCAL=""
 SKIP_OPENCODE=""
 SKIP_LLMFIT=""
 SKIP_OLLAMA=""
+SKIP_RTK=""
 SKIP_CODEGRAPH=""
 SKIP_SPANNERCG=""
 SKIP_GRAPHIFY=""
+SKIP_OPENSET_LLMCOODER=""
 SKIP_SKILLS=""
 DRY_RUN=""
 FORCED_MODEL=""
@@ -82,9 +89,11 @@ Options:
   --skip-opencode    Skip OpenCode install steps (curl + npm)
   --skip-llmfit      Skip llmfit install (assume already installed)
   --skip-ollama      Skip Ollama install/start/pull
+  --skip-rtk         Skip RTK install/config
   --skip-codegraph   Skip CodeGraph install/config
   --skip-spannercg   Skip SpannerCG install/config
   --skip-graphify    Skip Graphify install/wiring
+  --skip-openset-llmcoder  Skip openset-llmcoder local coder fallback integration
   --skip-skills      Skip installing skill markdown files
   --model TAG        Force an Ollama model tag (e.g. qwen2.5-coder:7b)
   --dry-run          Show actions without making changes
@@ -99,9 +108,11 @@ parse_args() {
       --skip-opencode) SKIP_OPENCODE="1" ;;
       --skip-llmfit) SKIP_LLMFIT="1" ;;
       --skip-ollama) SKIP_OLLAMA="1" ;;
+      --skip-rtk) SKIP_RTK="1" ;;
       --skip-codegraph) SKIP_CODEGRAPH="1" ;;
       --skip-spannercg) SKIP_SPANNERCG="1" ;;
       --skip-graphify) SKIP_GRAPHIFY="1" ;;
+      --skip-openset-llmcoder) SKIP_OPENSET_LLMCOODER="1" ;;
       --skip-skills) SKIP_SKILLS="1" ;;
       --model) shift; [ $# -gt 0 ] || err "--model requires a value"; FORCED_MODEL="$1" ;;
       --dry-run) DRY_RUN="1" ;;
@@ -451,7 +462,116 @@ PY
 
 # --- Step 6: install wrapper --------------------------------------------------
 
-# --- Step 7: install CodeGraph (code intelligence / MCP) ----------------------
+# --- Step 7: install RTK (Rust Token Killer / command-output compression) -----
+install_rtk() {
+  if [ -n "$SKIP_RTK" ]; then
+    info "Skipping RTK install (--skip-rtk)"
+    return
+  fi
+  export PATH="$HOME/.local/bin:$HOME/bin:/usr/local/bin:$PATH"
+  if have rtk; then
+    info "RTK already installed: $(command -v rtk)"
+  else
+    need curl
+    info "Installing RTK (https://github.com/rtk-ai/rtk)..."
+    if [ -n "$DRY_RUN" ]; then
+      printf '  [dry-run] curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh\n'
+    else
+      curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh || warn "RTK install failed."
+    fi
+  fi
+  hash -r 2>/dev/null || true
+  export PATH="$HOME/.local/bin:$HOME/bin:$PATH"
+  if have rtk; then
+    info "rtk found at: $(command -v rtk)"
+    rtk --version 2>/dev/null || true
+    # Wire RTK into OpenCode (plugin/hook) when OpenCode is present.
+    if have opencode || [ -d "$OPENCODE_CONFIG_DIR" ]; then
+      info "Wiring RTK into OpenCode..."
+      if [ -n "$DRY_RUN" ]; then
+        printf '  [dry-run] rtk init -g --opencode\n'
+      else
+        # Prefer the OpenCode-specific flag; fall back to agent flag; fall back to interactive-less init.
+        rtk init -g --opencode 2>/dev/null || rtk init -g --agent opencode 2>/dev/null || warn "RTK OpenCode wiring failed (run: rtk init -g --opencode)."
+      fi
+    else
+      info "OpenCode not present; skipping RTK->OpenCode wiring."
+    fi
+  else
+    warn "'rtk' not found on PATH after install attempt (ensure ~/.local/bin is on PATH)."
+  fi
+}
+
+# --- Step 7b: openset-llmcoder (optional local coder fallback) ----------------
+install_openset_llmcoder() {
+  if [ -n "$SKIP_OPENSET_LLMCOODER" ]; then
+    info "Skipping openset-llmcoder integration (--skip-openset-llmcoder)"
+    return
+  fi
+  # https://github.com/opensetlabs/openset-llmcoder is referenced as an optional
+  # local coder fallback. The repo may be private/unavailable; install best-effort.
+  if have openset-llmcoder || have llmcoder; then
+    info "openset-llmcoder already present: $(command -v openset-llmcoder 2>/dev/null || command -v llmcoder 2>/dev/null)"
+    return
+  fi
+  local repo_url="https://github.com/opensetlabs/openset-llmcoder.git"
+  local dest="$HOME/.local/share/openset-llmcoder"
+  info "Attempting openset-llmcoder integration ($repo_url)..."
+  if [ -n "$DRY_RUN" ]; then
+    printf '  [dry-run] git clone --depth 1 %s %s (if accessible)\n' "$repo_url" "$dest"
+    return
+  fi
+  if ! have git; then
+    warn "git not found; skipping openset-llmcoder clone."
+    return
+  fi
+  if git ls-remote "$repo_url" >/dev/null 2>&1; then
+    rm -rf "$dest"
+    git clone --depth 1 "$repo_url" "$dest" || { warn "openset-llmcoder clone failed."; return; }
+    # Best-effort install: npm/pip project depending on what it contains.
+    if [ -f "$dest/package.json" ] && have npm; then
+      (cd "$dest" && npm install && npm run build 2>/dev/null || true)
+      if [ -f "$dest/package.json" ]; then
+        (cd "$dest" && npm link 2>/dev/null || true)
+      fi
+    elif [ -f "$dest/pyproject.toml" ] && have uv; then
+      (cd "$dest" && uv tool install .) || warn "openset-llmcoder uv install failed."
+    elif [ -f "$dest/requirements.txt" ] && have pip3; then
+      pip3 install --user -r "$dest/requirements.txt" || warn "openset-llmcoder pip install failed."
+    fi
+    info "openset-llmcoder cloned to $dest (best-effort)."
+  else
+    warn "openset-llmcoder repo not accessible (private/missing): $repo_url"
+    warn "Skipping openset-llmcoder; llmfit+Ollama fallback remains active."
+  fi
+}
+
+# --- Step 7c: smoke-test local model -----------------------------------------
+test_local_model() {
+  local tag="$1"
+  if [ -n "$SKIP_OLLAMA" ]; then
+    info "Skipping local model smoke test (--skip-ollama)."
+    return
+  fi
+  if ! have ollama; then
+    warn "ollama not found; skipping local model smoke test."
+    return
+  fi
+  if [ -n "$DRY_RUN" ]; then
+    printf '  [dry-run] ollama run %s "Reply with: OK"\n' "$tag"
+    return
+  fi
+  info "Smoke-testing local model via Ollama: $tag"
+  local out=""
+  out="$(printf 'Reply with exactly: OK' | timeout 120 ollama run "$tag" 2>/dev/null | tail -5 || true)"
+  if printf '%s' "$out" | grep -qi "ok"; then
+    info "Local model smoke test: PASS ($tag)"
+  else
+    warn "Local model smoke test inconclusive for $tag (model may still be usable). Output: $(printf '%s' "$out" | tr '\n' ' ' | head -c 200)"
+  fi
+}
+
+# --- Step 8: install CodeGraph (code intelligence / MCP) ----------------------
 install_codegraph() {
   if [ -n "$SKIP_CODEGRAPH" ]; then
     info "Skipping CodeGraph install (--skip-codegraph)"
@@ -721,7 +841,7 @@ install_skills() {
   info "Installing eLO skill markdown files to $dest ..."
   run "mkdir -p '$dest'"
 
-  local files="README.md llmfit-opencode-fallback.md codegraph.md spannercg.md graphify.md elo-terminal.md dalsd-novnc-render.md elo-docker-novnc-integration.md"
+  local files="README.md llmfit-opencode-fallback.md codegraph.md spannercg.md graphify.md rtk-token-killer.md elo-terminal.md dalsd-novnc-render.md elo-docker-novnc-integration.md opencode-llmfit-auto-fallback.md"
   if [ -n "$DRY_RUN" ]; then
     if [ -n "$src_dir" ]; then
       printf '  [dry-run] copy skills from %s -> %s\n' "$src_dir" "$dest"
@@ -759,9 +879,11 @@ Installed/integrated:
   - OpenCode (OC install flow): curl installer + npm @opencode/cli
   - llmfit: hardware-aware local model selection
   - Ollama local model fallback: ollama/${tag}
+  - RTK (token-saving command proxy) + OpenCode wiring (if available)
   - CodeGraph (code knowledge graph/MCP) + OpenCode wiring (if npm/opencode available)
   - SpannerCG (shared/Omni code graph/MCP) + OpenCode wiring (if npm/opencode available)
   - Graphify (graphifyy) knowledge-graph CLI + OpenCode skill wiring (if uv/pipx available)
+  - openset-llmcoder local coder fallback integration (best-effort, if repo accessible)
   - eLO skill markdown files (skills/)
 
 Config:
@@ -801,9 +923,12 @@ main() {
   pull_model "$tag"
   write_opencode_config "$tag"
   install_wrapper "$tag"
+  install_rtk
   install_codegraph
   install_spannercg
   install_graphify
+  install_openset_llmcoder
+  test_local_model "$tag"
   install_skills
   print_summary "$tag"
 }
