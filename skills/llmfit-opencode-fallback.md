@@ -8,8 +8,9 @@
 ## What this integrates
 - **OpenCode** install (curl installer + `npm i -g @opencode/cli`).
 - **llmfit** (AlexsJones/llmfit) to detect hardware and recommend a fitting model.
-- **Ollama** local runtime + pulled model.
-- An `opencode` wrapper that auto-retries **non-interactive** `opencode run ...` with the selected local Ollama model when quota/token errors are detected.
+- **openset-llm** (https://github.com/opensetlabs/openset-llm) local OpenAI-compatible CPU runtime + ternary Bonsai coding model (tiers `27b`, `27b-2.5`, `9b`, `4b`, `2b`) selected by llmfit hardware fit.
+- `/usr/local/bin/llmfit-openset-fallback`: hardware-fit selector that computes the RAM budget from `llmfit fit --json`, installs the matching openset-llm tier, starts `openset-llm serve --no-webui --ctx 16384` on `http://127.0.0.1:8090/v1`, and configures the `openset` provider + `openset/openset-llm` fallback in OpenCode. See [openset-llm-llmfit-fallback.md](./openset-llm-llmfit-fallback.md) for the full selector and wrapper source.
+- An `opencode` wrapper that auto-retries **non-interactive** `opencode run ...` with the selected local model when quota/token errors are detected.
 - OpenCode config fallback metadata (`~/.config/opencode/opencode.json` and `~/.config/opencode/llmfit-fallback.env`).
 
 Source installer: `install.sh` (this repo) / upstream reference: https://github.com/AlexsJones/llmfit.
@@ -37,12 +38,14 @@ llmfit recommend --json --use-case coding --limit 5
 
 ## Test local model (direct)
 ```bash
-ollama run qwen2.5-coder:1.5b "Write a Python function that returns factorial(n). Reply with code only."
+curl -fsS http://127.0.0.1:8090/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model":"openset-llm","messages":[{"role":"user","content":"Reply with exactly: LOCAL_OK"}],"max_tokens":16,"stream":false}'
 ```
 
 ## Test OpenCode with local model
 ```bash
-opencode run -m ollama/qwen2.5-coder:1.5b "Reply with exactly: LOCAL_OK"
+opencode run --agent local-fallback -m openset/openset-llm "Reply with exactly: LOCAL_OK"
+OPENCODE_FALLBACK_TEST=1 opencode run "Reply with exactly: LOCAL_OK"   # simulated exhaustion -> auto-fallback
 ```
 
 ## How fallback behaves
@@ -57,8 +60,9 @@ opencode run -m ollama/qwen2.5-coder:1.5b "Reply with exactly: LOCAL_OK"
   ```
 
 ## Config
-- `~/.config/opencode/opencode.json` — provider/model + `llmfit` fallback metadata.
-- `~/.config/opencode/llmfit-fallback.env` — `LLMFIT_FALLBACK_MODEL`, `LLMFIT_FALLBACK_OLLAMA_TAG`.
+- `~/.config/opencode/opencode.json` — `providers.openset` (baseURL `http://127.0.0.1:8090/v1`, package `@opencode/ai/providers/openai-compatible`), free cloud default model, and `llmfit` fallback metadata.
+- `~/.config/opencode/llmfit-fallback.env` — `LLMFIT_FALLBACK_MODEL`, `LLMFIT_FALLBACK_OPENSET_MODEL`, `LLMFIT_FALLBACK_BASE_URL`.
+- Re-run `llmfit-openset-fallback` any time to re-evaluate hardware fit and refresh the selection.
 
 ## Troubleshooting
 - `npm error Error: EACCES: permission denied, mkdir '/usr/local/lib/node_modules/@opencode'`:
