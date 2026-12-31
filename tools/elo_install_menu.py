@@ -21,6 +21,7 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Input, Label, RichLog, Static
 
 DEFAULT_INSTALL_CMD = (
@@ -55,7 +56,7 @@ def load_skill_urls(path: Path) -> list[dict]:
     except Exception:
         return []
     if isinstance(data, list):
-        out = []
+        out: list[dict] = []
         for item in data:
             if isinstance(item, str):
                 out.append({"url": item, "added_at": None})
@@ -70,6 +71,82 @@ def save_skill_urls(path: Path, items: list[dict]) -> None:
     path.write_text(json.dumps(items, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+class AddSkillUrlModal(ModalScreen[str | None]):
+    """Modal dialog for entering and saving a skill markdown URL."""
+
+    CSS = """
+    AddSkillUrlModal { align: center middle; }
+    #url_dialog {
+        width: 96;
+        max-width: 120;
+        height: auto;
+        border: thick $accent;
+        background: $surface;
+        padding: 1 2;
+    }
+    #url_title { text-style: bold; margin-bottom: 1; }
+    #url_hint { color: $text-muted; margin-bottom: 1; }
+    #skill_url_input { margin: 1 0; }
+    #url_error { color: $error; margin: 0 0 1 0; height: auto; }
+    #url_buttons { height: auto; margin-top: 1; align-horizontal: right; }
+    #url_buttons Button { margin-left: 1; }
+    """
+
+    BINDINGS = [
+        Binding("escape", "cancel", "Cancel"),
+    ]
+
+    def __init__(self, skills_file: Path) -> None:
+        super().__init__()
+        self.skills_file = skills_file
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="url_dialog"):
+            yield Label("Add skill markdown URL", id="url_title")
+            yield Static(
+                "Paste a skill markdown URL (https://...). It will be stored locally.",
+                id="url_hint",
+            )
+            yield Static(f"Store: {self.skills_file}", id="url_store")
+            yield Input(
+                placeholder="https://raw.githubusercontent.com/.../skill.md",
+                id="skill_url_input",
+            )
+            yield Static("", id="url_error")
+            with Horizontal(id="url_buttons"):
+                yield Button("Cancel", id="cancel", variant="default")
+                yield Button("Save URL", id="save", variant="primary")
+
+    def on_mount(self) -> None:
+        self.query_one("#skill_url_input", Input).focus()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def _show_error(self, message: str) -> None:
+        self.query_one("#url_error", Static).update(message)
+
+    def _submit(self) -> None:
+        url = _normalize_url(self.query_one("#skill_url_input", Input).value)
+        if not url:
+            self._show_error("Please enter a URL.")
+            return
+        if not _is_valid_url(url):
+            self._show_error("Invalid URL. Use an http(s) URL.")
+            return
+        self.dismiss(url)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "skill_url_input":
+            self._submit()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "cancel":
+            self.dismiss(None)
+        elif event.button.id == "save":
+            self._submit()
+
+
 class InstallMenuApp(App):
     CSS = """
     Screen { align: center middle; }
@@ -77,17 +154,18 @@ class InstallMenuApp(App):
     #title { text-style: bold; margin-bottom: 1; }
     #cmd { color: $text-muted; margin-bottom: 1; }
     .section { text-style: bold; margin-top: 1; }
-    #url_input { margin: 1 0; }
+    #store_path { color: $text-muted; margin-bottom: 1; }
     #buttons, #skill_buttons { height: auto; margin: 1 0; }
     Button { margin-right: 1; }
     #status { margin: 1 0; color: $warning; }
-    RichLog { height: 16; border: solid $panel; background: $surface; }
+    RichLog { height: 18; border: solid $panel; background: $surface; }
     """
 
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("r", "run_install", "Run install"),
-        Binding("s", "save_url", "Save URL"),
+        Binding("a", "add_skill_url", "Add skill URL"),
+        Binding("l", "list_skill_urls", "List URLs"),
         Binding("c", "clear_log", "Clear log"),
     ]
 
@@ -103,15 +181,11 @@ class InstallMenuApp(App):
             yield Label("eLO installer menu", id="title")
             yield Static(f"Command: {self.install_cmd}", id="cmd")
 
-            yield Label("Skill markdown URL (input + stored):", classes="section")
-            yield Input(
-                placeholder="https://raw.githubusercontent.com/.../skill.md",
-                id="url_input",
-            )
-            with Horizontal(id="skill_buttons"):
-                yield Button("Save URL", id="save_url", variant="primary")
-                yield Button("Open URL file", id="open_file", variant="default")
+            yield Label("Skill markdown URLs", classes="section")
             yield Static(f"Stored in: {self.skills_file}", id="store_path")
+            with Horizontal(id="skill_buttons"):
+                yield Button("Add skill URL...", id="add_url", variant="primary")
+                yield Button("List saved URLs", id="list_urls", variant="default")
 
             with Horizontal(id="buttons"):
                 yield Button("Run install.sh", id="run", variant="success")
@@ -123,7 +197,6 @@ class InstallMenuApp(App):
 
     def on_mount(self) -> None:
         self._refresh_saved_urls()
-        self.query_one("#url_input", Input).focus()
 
     def _set_status(self, text: str) -> None:
         self.query_one("#status", Static).update(f"Status: {text}")
@@ -146,15 +219,15 @@ class InstallMenuApp(App):
         self.query_one("#log", RichLog).clear()
         self._set_status("log cleared")
 
-    def action_save_url(self) -> None:
-        self._save_url()
+    def action_list_skill_urls(self) -> None:
+        self._refresh_saved_urls()
+        self._set_status("listed saved skill URLs")
+
+    def action_add_skill_url(self) -> None:
+        self.push_screen(AddSkillUrlModal(self.skills_file), self._handle_new_skill_url)
 
     def action_run_install(self) -> None:
         self._start_install()
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        if event.input.id == "url_input":
-            self._save_url()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "run":
@@ -163,38 +236,21 @@ class InstallMenuApp(App):
             self.action_clear_log()
         elif event.button.id == "quit":
             self.exit()
-        elif event.button.id == "save_url":
-            self._save_url()
-        elif event.button.id == "open_file":
-            self._show_store_path()
+        elif event.button.id == "add_url":
+            self.action_add_skill_url()
+        elif event.button.id == "list_urls":
+            self.action_list_skill_urls()
 
-    def _show_store_path(self) -> None:
-        self._log(f"[cyan]Skill URL store:[/] {self.skills_file}")
-        if self.skills_file.exists():
-            self._log(f"[dim]Exists ({self.skills_file.stat().st_size} bytes)[/]")
-        else:
-            self._log("[dim]File does not exist yet (save a URL to create it).[/]")
-
-    def _save_url(self) -> None:
-        inp = self.query_one("#url_input", Input)
-        url = _normalize_url(inp.value)
+    def _handle_new_skill_url(self, url: str | None) -> None:
         if not url:
-            self._set_status("enter a skill markdown URL")
-            self._log("[yellow]Please enter a URL.[/]")
+            self._set_status("add URL cancelled")
             return
-        if not _is_valid_url(url):
-            self._set_status("invalid URL")
-            self._log(f"[red]Invalid URL:[/] {url}")
-            return
-
         items = load_skill_urls(self.skills_file)
         existing = {i.get("url") for i in items}
         if url in existing:
             self._set_status("URL already saved")
             self._log(f"[yellow]Already saved:[/] {url}")
-            inp.value = ""
             return
-
         items.append({"url": url, "added_at": _now_iso()})
         try:
             save_skill_urls(self.skills_file, items)
@@ -202,8 +258,6 @@ class InstallMenuApp(App):
             self._set_status("failed to save URL")
             self._log(f"[red]Failed to save URL:[/] {exc}")
             return
-
-        inp.value = ""
         self._set_status("skill URL saved")
         self._log(f"[green]Saved:[/] {url}")
         self._log(f"[dim]Total saved: {len(items)}[/]")
