@@ -27,12 +27,19 @@ from textual.widgets import Button, Footer, Header, Input, Label, RichLog, Stati
 DEFAULT_INSTALL_CMD = (
     "curl -fsSL https://raw.githubusercontent.com/leonguyen/eLO/refs/heads/main/install.sh | bash"
 )
+DEFAULT_SKILLS_DIR = Path(
+    os.environ.get(
+        "ELO_SKILLS_DIR",
+        str(Path.home() / ".config" / "opencode" / "skills"),
+    )
+)
 DEFAULT_SKILLS_FILE = Path(
     os.environ.get(
         "ELO_SKILLS_FILE",
-        str(Path.home() / ".config" / "opencode" / "elo-skill-urls.json"),
+        str(DEFAULT_SKILLS_DIR / "skill-urls.json"),
     )
 )
+LEGACY_SKILLS_FILE = Path.home() / ".config" / "opencode" / "elo-skill-urls.json"
 
 
 def _now_iso() -> str:
@@ -48,22 +55,40 @@ def _is_valid_url(url: str) -> bool:
     return p.scheme in {"http", "https"} and bool(p.netloc)
 
 
-def load_skill_urls(path: Path) -> list[dict]:
+def _parse_skill_items(data: object) -> list[dict]:
+    if not isinstance(data, list):
+        return []
+    out: list[dict] = []
+    for item in data:
+        if isinstance(item, str):
+            out.append({"url": item, "added_at": None})
+        elif isinstance(item, dict) and isinstance(item.get("url"), str):
+            out.append({"url": item["url"], "added_at": item.get("added_at")})
+    return out
+
+
+def _load_skill_urls_from_path(path: Path) -> list[dict]:
     if not path.exists():
         return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return []
-    if isinstance(data, list):
-        out: list[dict] = []
-        for item in data:
-            if isinstance(item, str):
-                out.append({"url": item, "added_at": None})
-            elif isinstance(item, dict) and isinstance(item.get("url"), str):
-                out.append({"url": item["url"], "added_at": item.get("added_at")})
-        return out
-    return []
+    return _parse_skill_items(data)
+
+
+def load_skill_urls(path: Path) -> list[dict]:
+    items = _load_skill_urls_from_path(path)
+    # Backward-compat: migrate legacy root-level file into the skills folder store.
+    if not items and path != LEGACY_SKILLS_FILE and LEGACY_SKILLS_FILE.exists():
+        legacy = _load_skill_urls_from_path(LEGACY_SKILLS_FILE)
+        if legacy:
+            try:
+                save_skill_urls(path, legacy)
+                return legacy
+            except Exception:
+                return legacy
+    return items
 
 
 def save_skill_urls(path: Path, items: list[dict]) -> None:
@@ -341,7 +366,7 @@ def main() -> None:
     parser.add_argument(
         "--skills-file",
         default=str(DEFAULT_SKILLS_FILE),
-        help="Path to JSON file where skill markdown URLs are stored",
+        help="Path to JSON file where skill markdown URLs are stored (default: ~/.config/opencode/skills/skill-urls.json)",
     )
     parser.add_argument("--add-skill-url", help="Add a skill markdown URL to the store and exit")
     parser.add_argument("--list-skill-urls", action="store_true", help="List saved skill markdown URLs and exit")
