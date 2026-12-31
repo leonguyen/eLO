@@ -823,6 +823,43 @@ WRAP
 }
 
 
+# --- Step 9b: install eLO Textual installer menu ------------------------------
+install_elo_menu() {
+  local dest_dir="${HOME}/.local/bin"
+  if [ "$(id -u)" = "0" ] && [ -d "/usr/local/bin" ]; then
+    dest_dir="/usr/local/bin"
+  fi
+  local dest="$dest_dir/elo-install-menu"
+  info "Installing eLO Textual installer menu to $dest ..."
+
+  local script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd 2>/dev/null || pwd)"
+  local src="$script_dir/tools/elo_install_menu.py"
+
+  if [ -n "$DRY_RUN" ]; then
+    printf '  [dry-run] install elo_install_menu.py -> %s\n' "$dest"
+    return
+  fi
+
+  mkdir -p "$dest_dir"
+  if [ -f "$src" ]; then
+    cp -f "$src" "$dest"
+  else
+    local url="https://raw.githubusercontent.com/leonguyen/eLO/main/tools/elo_install_menu.py"
+    if have curl; then
+      curl -fsSL "$url" -o "$dest" || { warn "Failed to download elo_install_menu.py"; return; }
+    elif have wget; then
+      wget -qO "$dest" "$url" || { warn "Failed to download elo_install_menu.py"; return; }
+    else
+      warn "curl/wget not found; cannot install elo_install_menu.py"
+      return
+    fi
+  fi
+  chmod +x "$dest"
+  info "eLO installer menu installed: $dest"
+  info "Run it with: python3 $dest   (requires: pip install textual)"
+}
+
 # --- Step 9: install skill markdown files -------------------------------------
 install_skills() {
   if [ -n "$SKIP_SKILLS" ]; then
@@ -841,7 +878,7 @@ install_skills() {
   info "Installing eLO skill markdown files to $dest ..."
   run "mkdir -p '$dest'"
 
-  local files="README.md llmfit-opencode-fallback.md codegraph.md spannercg.md graphify.md rtk-token-killer.md elo-terminal.md dalsd-novnc-render.md elo-docker-novnc-integration.md opencode-llmfit-auto-fallback.md"
+  local files="README.md llmfit-opencode-fallback.md codegraph.md spannercg.md graphify.md rtk-token-killer.md elo-terminal.md dalsd-novnc-render.md elo-docker-novnc-integration.md opencode-llmfit-auto-fallback.md llmfit-iq2-xxs-local-fallback.md"
   if [ -n "$DRY_RUN" ]; then
     if [ -n "$src_dir" ]; then
       printf '  [dry-run] copy skills from %s -> %s\n' "$src_dir" "$dest"
@@ -885,6 +922,7 @@ Installed/integrated:
   - Graphify (graphifyy) knowledge-graph CLI + OpenCode skill wiring (if uv/pipx available)
   - openset-llmcoder local coder fallback integration (best-effort, if repo accessible)
   - eLO skill markdown files (skills/)
+  - eLO Textual installer menu (elo-install-menu; needs: python3 -m pip install textual)
 
 Config:
   - OpenCode config: $OPENCODE_CONFIG
@@ -930,6 +968,7 @@ main() {
   install_openset_llmcoder
   test_local_model "$tag"
   install_skills
+  install_elo_menu
   print_summary "$tag"
 }
 

@@ -1,6 +1,7 @@
-node_modules/
 dist/
-terminal/node_modules/
-terminal/package-lock.json
 .env
 *.log
+node_modules/
+__pycache__/
+terminal/node_modules/
+terminal/package-lock.json
