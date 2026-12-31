@@ -90,10 +90,15 @@ class AddSkillUrlModal(ModalScreen[str | None]):
     #url_error { color: $error; margin: 0 0 1 0; height: auto; }
     #url_buttons { height: auto; margin-top: 1; align-horizontal: right; }
     #url_buttons Button { margin-left: 1; }
+    Button:focus { text-style: bold reverse; }
     """
 
     BINDINGS = [
         Binding("escape", "cancel", "Cancel"),
+        Binding("down", "focus_next", "Focus next", show=False),
+        Binding("up", "focus_prev", "Focus prev", show=False),
+        Binding("left", "focus_prev", "Focus prev", show=False),
+        Binding("right", "focus_next", "Focus next", show=False),
     ]
 
     def __init__(self, skills_file: Path) -> None:
@@ -119,6 +124,12 @@ class AddSkillUrlModal(ModalScreen[str | None]):
 
     def on_mount(self) -> None:
         self.query_one("#skill_url_input", Input).focus()
+
+    def action_focus_next(self) -> None:
+        self.screen.focus_next()
+
+    def action_focus_prev(self) -> None:
+        self.screen.focus_previous()
 
     def action_cancel(self) -> None:
         self.dismiss(None)
@@ -159,6 +170,7 @@ class InstallMenuApp(App):
     Button { margin-right: 1; }
     #status { margin: 1 0; color: $warning; }
     RichLog { height: 18; border: solid $panel; background: $surface; }
+    Button:focus { text-style: bold reverse; }
     """
 
     BINDINGS = [
@@ -167,6 +179,10 @@ class InstallMenuApp(App):
         Binding("a", "add_skill_url", "Add skill URL"),
         Binding("l", "list_skill_urls", "List URLs"),
         Binding("c", "clear_log", "Clear log"),
+        Binding("up", "focus_prev", "Focus prev", show=False),
+        Binding("down", "focus_next", "Focus next", show=False),
+        Binding("left", "focus_prev", "Focus prev", show=False),
+        Binding("right", "focus_next", "Focus next", show=False),
     ]
 
     def __init__(self, install_cmd: str = DEFAULT_INSTALL_CMD, skills_file: Path = DEFAULT_SKILLS_FILE) -> None:
@@ -197,6 +213,13 @@ class InstallMenuApp(App):
 
     def on_mount(self) -> None:
         self._refresh_saved_urls()
+        self.query_one("#add_url", Button).focus()
+
+    def action_focus_next(self) -> None:
+        self.screen.focus_next()
+
+    def action_focus_prev(self) -> None:
+        self.screen.focus_previous()
 
     def _set_status(self, text: str) -> None:
         self.query_one("#status", Static).update(f"Status: {text}")
