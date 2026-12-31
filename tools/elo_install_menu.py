@@ -235,20 +235,23 @@ class InstallMenuApp(App):
     Screen { align: center middle; }
     #panel { width: 104; max-width: 124; height: auto; border: round $accent; padding: 1 2; }
     #title { text-style: bold; margin-bottom: 1; }
-    #cmd { color: $text-muted; margin-bottom: 1; }
+    #cmd { color: $text-muted; margin: 1 0; }
     .section { text-style: bold; margin-top: 1; }
     #store_path { color: $text-muted; margin-bottom: 1; }
-    #buttons, #skill_buttons { height: auto; margin: 1 0; }
+    #buttons, #skill_buttons, #main_menu { height: auto; margin: 1 0; }
+    #main_menu Button { width: 100%; margin-bottom: 1; }
     Button { margin-right: 1; }
     #status { margin: 1 0; color: $warning; }
-    RichLog { height: 18; border: solid $panel; background: $surface; }
+    RichLog { height: 16; border: solid $panel; background: $surface; }
     Button:focus { text-style: bold reverse; }
     """
 
     BINDINGS = [
         Binding("q", "quit", "Quit"),
-        Binding("r", "run_install", "Run install"),
-        Binding("a", "add_skill_url", "Add skill URL page"),
+        Binding("1", "run_install", "Install"),
+        Binding("2", "add_skill_url", "Skill URL menu"),
+        Binding("r", "run_install", "Run install", show=False),
+        Binding("a", "add_skill_url", "Add skill URL page", show=False),
         Binding("l", "list_skill_urls", "List URLs"),
         Binding("c", "clear_log", "Clear log"),
         Binding("up", "focus_prev", "Focus prev", show=False),
@@ -267,25 +270,25 @@ class InstallMenuApp(App):
         yield Header(show_clock=True)
         with Vertical(id="panel"):
             yield Label("eLO installer menu", id="title")
-            yield Static(f"Command: {self.install_cmd}", id="cmd")
 
-            yield Label("Skill markdown URLs", classes="section")
-            yield Static(f"Stored in: {self.skills_file}", id="store_path")
-            with Horizontal(id="skill_buttons"):
-                yield Button("Add skill URL page...", id="add_url", variant="primary")
-                yield Button("List saved URLs", id="list_urls", variant="default")
+            yield Label("Main menu", classes="section")
+            with Vertical(id="main_menu"):
+                yield Button("1. Install (install.sh)", id="run", variant="success")
+                yield Button("2. Skill markdown URL menu", id="add_url", variant="primary")
 
             with Horizontal(id="buttons"):
-                yield Button("Run install.sh", id="run", variant="success")
                 yield Button("Clear log", id="clear", variant="warning")
                 yield Button("Quit", id="quit", variant="error")
+
+            yield Static(f"Command: {self.install_cmd}", id="cmd")
+            yield Static(f"Skill URL store: {self.skills_file}", id="store_path")
             yield Static("Status: idle", id="status")
             yield RichLog(id="log", highlight=True, markup=True, wrap=True)
         yield Footer()
 
     def on_mount(self) -> None:
         self._refresh_saved_urls()
-        self.query_one("#add_url", Button).focus()
+        self.query_one("#run", Button).focus()
 
     def action_focus_next(self) -> None:
         self.screen.focus_next()
