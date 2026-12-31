@@ -9,6 +9,7 @@ Task-focused markdown "skills" for agents and operators working in eLO environme
 | OpenCode + llmfit fallback | [llmfit-opencode-fallback.md](./llmfit-opencode-fallback.md) | OpenCode hits token/quota/rate-limit/billing exhaustion, or you need a local hardware-fit coding model |
 | OpenCode auto llmfit fallback (openset-llm) | [openset-llm-llmfit-fallback.md](./openset-llm-llmfit-fallback.md) | Auto-detect free-token/quota exhaustion, pick a fittable local openset-llm model via llmfit, serve it via OpenAI-compatible API, and verify end-to-end |
 | OpenCode auto llmfit fallback (Ollama) | [opencode-llmfit-auto-fallback.md](./opencode-llmfit-auto-fallback.md) | Auto-detect quota/token exhaustion, pick a fittable local coder model via llmfit, wire OpenCode to Ollama, and verify end-to-end |
+| OpenCode auto-fallback (llmfit + Qwen2.5-Coder-1.5B IQ2_XXS) | [llmfit-iq2-xxs-local-fallback.md](./llmfit-iq2-xxs-local-fallback.md) | Auto-integrate a 511 MB llmfit-downloaded IQ2_XXS coding model into OpenCode when free tokens run out, and test the local path |
 | CodeGraph code intelligence | [codegraph.md](./codegraph.md) | You need to understand/navigate a codebase (callers, impact, context) with fewer grep/read rounds |
 | SpannerCG shared/local graph | [spannercg.md](./spannercg.md) | You need a shared team code graph (Cloud Spanner) or local Spanner Omni graph via MCP |
 | Graphify knowledge graph | [graphify.md](./graphify.md) | You need a queryable graph/report of a repo, docs, or mixed corpus |
