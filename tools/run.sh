@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Download and run the eLO Textual installer menu.
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/leonguyen/eLO/main/tools/run-elo-menu.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/leonguyen/eLO/main/tools/run.sh | bash
 set -euo pipefail
 
 RAW_BASE="https://raw.githubusercontent.com/leonguyen/eLO/main"
